@@ -55,7 +55,7 @@
     window.addEventListener('resize',fitStage);fitStage();
   }
 
-  /* Catálogo 3D: las 183 criaturas están integradas en el juego según confirma su creador. */
+  /* Catálogo de criaturas actualizado desde los modelos del proyecto. */
   const grid=$('#bestiary-grid'), search=$('#beast-search'), select=$('#beast-group'), more=$('#beast-more'), count=$('#beast-count'), detail=$('#beast-detail');
   if(grid&&search&&select&&more&&count&&detail){
     let showing=16,shown=[];
@@ -65,8 +65,9 @@
       const info=document.createElement('div');
       const kicker=document.createElement('div');kicker.className='detail-kicker';kicker.textContent=item.group.toUpperCase()+'  /  MODELO 3D DEL JUEGO';
       const title=document.createElement('h3');title.textContent=item.name;
-      const p=document.createElement('p');p.textContent='Criatura incluida en Veyrath, según su desarrollador. Modelo tridimensional real extraído del FBX aportado ('+item.triangles.toLocaleString('es-AR')+' triángulos). '+(item.texture?'Textura original integrada disponible.':'El FBX no contiene una textura de imagen embebida; la vista web usa un material neutro.')+' La vista es estática, sin animaciones.';
+      const p=document.createElement('p');p.textContent='Explorá el modelo actual de '+item.name+' con su textura. Podés girarlo y acercarte para ver los detalles. Esta vista es estática; las animaciones se ven dentro del juego.';
       info.append(kicker,title,p);
+      if(item.credit){const credit=document.createElement('small');credit.className='model-credit';credit.textContent='Modelo base: '+item.credit;info.append(credit)}
       const actions=document.createElement('div');actions.className='beast-detail-actions';
       const btn=document.createElement('button');btn.type='button';btn.textContent='EXPLORAR EN 3D ↗';btn.addEventListener('click',()=>openModel(item));actions.append(btn);
       const close=document.createElement('button');close.type='button';close.className='detail-close';close.textContent='CERRAR';close.addEventListener('click',()=>{detail.hidden=true});actions.append(close);
@@ -98,28 +99,29 @@
     more.addEventListener('click',()=>{showing+=24;render()});render();
   }
 
-  /* Visor WebGL de los 183 FBX, descargados de manera individual al abrir una ficha. Sin CDNs. */
+  /* Visor WebGL: descarga cada modelo al abrir su ficha. Sin CDNs. */
   const modal=$('#model-modal'), canvas=$('#model-canvas'), loading=$('#model-loading');
-  let current=null, raf=null, lastFocus=null, drag=null, lastModelId=null, resources=null;
+  let current=null, raf=null, lastFocus=null, drag=null, lastModelId=null, resources=null, modelRequest=0;
   function showState(message){loading.hidden=false;loading.textContent=message}
-  function closeModel(){if(!modal||modal.hidden)return;modal.hidden=true;document.body.classList.remove('modal-open');if(raf)cancelAnimationFrame(raf);raf=null;current=null;if(resources){resources.buffers.forEach(b=>resources.gl.deleteBuffer(b));resources.gl.deleteTexture(resources.texture);resources.gl.deleteProgram(resources.program);resources=null;}if(lastModelId&&window.VEY_MODELS)delete window.VEY_MODELS[lastModelId];lastModelId=null;if(lastFocus&&lastFocus.isConnected)lastFocus.focus()}
+  function closeModel(){if(!modal||modal.hidden)return;++modelRequest;modal.hidden=true;drag=null;document.body.classList.remove('modal-open');if(raf)cancelAnimationFrame(raf);raf=null;current=null;if(resources){resources.buffers.forEach(b=>resources.gl.deleteBuffer(b));resources.gl.deleteTexture(resources.texture);resources.gl.deleteProgram(resources.program);resources=null;}if(lastModelId&&window.VEY_MODELS)delete window.VEY_MODELS[lastModelId];lastModelId=null;if(lastFocus&&lastFocus.isConnected)lastFocus.focus()}
   if(modal){$('#model-close').addEventListener('click',closeModel);modal.addEventListener('click',e=>{if(e.target===modal)closeModel()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)closeModel()})}
   const unpack=(base64,ctor)=>{
     const raw=atob(base64),data=new Uint8Array(raw.length);
     for(let i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
     return new ctor(data.buffer);
   };
-  function loadScript(src){return new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src=src;tag.onload=resolve;tag.onerror=reject;document.head.append(tag)})}
+  function loadScript(src){return new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src=src;tag.onload=()=>{tag.remove();resolve()};tag.onerror=()=>{tag.remove();reject(Error('No se pudo cargar '+src))};document.head.append(tag)})}
   async function openModel(item){
     if(!modal||!canvas)return;
+    const request=++modelRequest;
     lastFocus=document.activeElement;modal.hidden=false;document.body.classList.add('modal-open');$('#model-title').textContent=item.name;
     $('#model-close').focus();showState('Preparando modelo 3D...');
     try{
       window.VEY_MODELS=window.VEY_MODELS||{};
       if(!window.VEY_MODELS[item.id])await loadScript('assets/models/'+item.id+'.js');
-      if(modal.hidden)return;
+      if(modal.hidden||request!==modelRequest){delete window.VEY_MODELS[item.id];return;}
       lastModelId=item.id;setupViewer(window.VEY_MODELS[item.id],item.id);
-    }catch(e){showState('No se pudo abrir el visor 3D. Verificá que WebGL esté activado en Chrome o Edge.');console.error('Veyrath 3D viewer:',e)}
+    }catch(e){if(request!==modelRequest)return;showState('No se pudo abrir el visor 3D. Verificá que WebGL esté activado en Chrome o Edge.');console.error('Veyrath 3D viewer:',e)}
   }
   function shader(gl,type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s}
   function setupViewer(d,name){
@@ -141,7 +143,8 @@
     const tex=gl.createTexture();resources={gl,program:prog,buffers:allBuffers,texture:tex};gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([172,151,109,255]));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    if(d.texture){const im=new Image();im.onload=()=>{if(modal.hidden||lastModelId!==name)return;gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.generateMipmap(gl.TEXTURE_2D);hasTex=true};im.src=d.texture}
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    if(d.texture){const im=new Image();im.onload=()=>{if(modal.hidden||lastModelId!==name||resources?.texture!==tex)return;gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);if((im.width&(im.width-1))===0&&(im.height&(im.height-1))===0)gl.generateMipmap(gl.TEXTURE_2D);hasTex=true};im.src=d.texture}
     gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.074,.11,.082,1);
     current={rotate:delta=>{angle+=delta},pitch:delta=>{pitch=Math.max(-1.25,Math.min(1.25,pitch+delta))},zoom:delta=>{zoom=Math.max(.35,Math.min(2.5,zoom+delta))}};
     loading.hidden=true;
